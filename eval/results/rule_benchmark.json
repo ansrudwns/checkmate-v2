@@ -1,0 +1,150 @@
+{
+  "total_cases": 20,
+  "exact_case_matches": 20,
+  "case_accuracy": 1.0,
+  "total_rule_checks": 110,
+  "matched_rule_checks": 110,
+  "rule_accuracy": 1.0,
+  "cases": [
+    {
+      "case_id": "RL01",
+      "domain": "lease",
+      "description": "All lease rules pass cleanly",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL02",
+      "domain": "lease",
+      "description": "v1 Korean price parsing bug regression (2억 500만원 vs 2.05억 + prior mortgage)",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL03",
+      "domain": "lease",
+      "description": "Ho unit mismatch between contract and registry",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL04",
+      "domain": "lease",
+      "description": "Owner mismatch + trust/seizure encumbrance",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL05",
+      "domain": "lease",
+      "description": "Co-owned property requires majority consent warning",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL06",
+      "domain": "lease",
+      "description": "Registry issued 8 days ago (WARN) + 74% combined jeonse ratio (WARN)",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL07",
+      "domain": "lease",
+      "description": "Stale registry > 30 days + illegal moving-in restriction special term",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL08",
+      "domain": "lease",
+      "description": "Deposit below 40% suspicious warning without monthly rent",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL09",
+      "domain": "lease",
+      "description": "No market price provided -> JEONSE_RATIO UNKNOWN",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RL10",
+      "domain": "lease",
+      "description": "Auction entry detected on registry + medium-risk restoration clause",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW01",
+      "domain": "labor",
+      "description": "Fully compliant standard 40h labor contract (2026 min wage)",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW02",
+      "domain": "labor",
+      "description": "Monthly salary below 2026 statutory minimum (2,156,880 KRW)",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW03",
+      "domain": "labor",
+      "description": "Illegal probation deduction on <1 year fixed-term contract",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW04",
+      "domain": "labor",
+      "description": "Excessive work hours (1일 10시간, 주 6일 = 60h > 52h limit)",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW05",
+      "domain": "labor",
+      "description": "48h/week triggers WARN for overtime allowance check",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW06",
+      "domain": "labor",
+      "description": "Uncapped work hours phrase + missing start_date",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW07",
+      "domain": "labor",
+      "description": "Fixed-term over 2 years WARN + legal probation 3m 90% on high salary",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW08",
+      "domain": "labor",
+      "description": "Penalty clause & severance waiver special terms",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW09",
+      "domain": "labor",
+      "description": "Hourly part-time worker below 2026 minimum hourly wage",
+      "exact_match": true,
+      "mismatches": {}
+    },
+    {
+      "case_id": "RW10",
+      "domain": "labor",
+      "description": "4대보험 미가입 강요 + 4개월 수습 85% 불법 감액",
+      "exact_match": true,
+      "mismatches": {}
+    }
+  ]
+}
