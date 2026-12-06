@@ -7,6 +7,7 @@ import uuid
 from typing import Literal
 
 from checkmate.llm.advisor import LLMProvider, OllamaAdvisor, TemplateGroundedAdvisor
+from checkmate.llm.verifier import verify_advice_grounding
 from checkmate.retrieval.hybrid import HybridRetriever, SearchMode
 from checkmate.rules.labor_rules import LaborRuleEngine
 from checkmate.rules.lease_rules import LeaseRuleEngine
@@ -179,6 +180,8 @@ class CheckMateAnalyzer:
         else:
             advisor_mode = getattr(self.advisor, "mode_name", "template")
 
+        grounding = verify_advice_grounding(advice=advice, rules=rules, citations=citations)
+
         return AnalysisResponse(
             analysis_id=f"cm2-{uuid.uuid4().hex[:10]}",
             domain=domain,
@@ -191,6 +194,7 @@ class CheckMateAnalyzer:
             rules=rules,
             citations=citations,
             advice=advice,
+            grounding_warnings=grounding.warnings,
             latency_ms={
                 "rules_ms": rules_ms,
                 "rag_ms": rag_ms,

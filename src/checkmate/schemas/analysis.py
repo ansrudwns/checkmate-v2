@@ -79,5 +79,6 @@ class AnalysisResponse(BaseModel):
     rules: list[RuleResult]
     citations: list[Citation] = Field(default_factory=list)
     advice: str
+    grounding_warnings: list[str] = Field(default_factory=list)
     latency_ms: dict[str, float] = Field(default_factory=dict)
     advisor_mode: str = "template"

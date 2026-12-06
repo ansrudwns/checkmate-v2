@@ -14,11 +14,12 @@ flowchart LR
     B --> D["intfloat/multilingual-e5-small (384d Cosine)"]
     C --> E["Weighted RRF Fusion (k=60)"]
     D --> E
-    E --> F["Cross-Encoder Reranker (mmarco-mMiniLMv2 top-20)"]
+    E --> F["Cross-Encoder Reranker (mmarco-mMiniLMv2)"]
     G["Contract + Registry Input"] --> H["Deterministic Rule Engine (Lease & Labor)"]
     H --> I["CheckMateAnalyzer (Rule Verdicts + Legal Citations)"]
     F --> I
     I --> J["Grounded Advisor (Template / Ollama / OpenAI)"]
+    J --> M["Numeric & Citation Grounding Verifier"]
     K["Uploaded PDF"] --> L["Zero-Log PII Detector + PyMuPDF apply_redactions()"]
 ```
 
@@ -34,7 +35,8 @@ flowchart LR
 | **Korean Tokenization** | Whitespace/naive splitting | `KiwiLegalTokenizer`: extracts content morphemes + exact article markers (`제3조의2`) + numeric legal units (`52시간`) |
 | **Deterministic Rules** | `"2억 500만원"` digit-concat bug (`2500 -> 25M`), deposit-only ratio, naive keyword hour checks | Structured `parse_korean_amount()`, combined `(deposit + prior_claims) / market_price`, unit-aware address diff, time-range work-hour parser, 2025/2026 wage & probation checks |
 | **PDF PII Redaction** | Visual black box overlay (`reportlab` + `merge_page`) leaving underlying text extractable | PyMuPDF `add_redact_annot()` + `apply_redactions()` physically deletes text objects + `verify_redaction()` leak check (`0` leaked items) |
-| **Evaluation & Tests** | No automated test suite or retrieval benchmark | 6-way controlled retrieval ablation (`50` queries), deterministic regression suite (`20` cases / `110` checks), `pytest` suite (`13` tests) |
+| **LLM Grounding Guardrail** | Raw Azure LLM text without numeric or citation verification | `verify_advice_grounding()` detects omitted/distorted rule metrics (e.g. SLM compressing 92.5% combined ratio to 55.0%) and ungrounded article numbers |
+| **Evaluation & Tests** | No automated test suite or retrieval benchmark | Warm 8-way retrieval ablation + query-type breakdown (`50` queries), deterministic regression suite (`20` cases / `110` checks), `pytest` suite (`16` tests) |
 
 ---
 
@@ -45,31 +47,46 @@ flowchart LR
   - `LegalArticleChunker` (main body, `부칙` excluded): **2,315** chunks
   - `NaiveChunker` baseline (`chunk_size=1000`, `overlap=150`): **732** chunks
 
-### 3.1 Retrieval 6-Way Ablation (`eval/dataset.jsonl`, 50 Queries: 25 Lease + 25 Labor)
+### 3.1 Retrieval 8-Way Warm Benchmark (`eval/dataset.jsonl`, 50 Queries: 25 Lease + 25 Labor)
 
-Reproduce via: `uv run python eval/run_retrieval_eval.py` (outputs saved in `eval/results/retrieval_benchmark.json`).
+All systems run 1 warmup query before timing so lazy model initialization does not distort average/P95 latency. Reproduce via: `uv run python eval/run_retrieval_eval.py` (outputs saved in `eval/results/retrieval_benchmark.json`).
 
 | System | Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR@10 | NDCG@5 | Avg Latency (ms) | P95 Latency (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `1_naive_bm25_ws` (v1 baseline) | 0.4000 | 0.6000 | 0.6800 | 0.8200 | 0.5245 | 0.6074 | 1.77 | 2.82 |
-| `2_legal_bm25_ws` | 0.4400 | 0.5800 | 0.6600 | 0.7200 | 0.5307 | 0.5567 | 4.31 | 6.58 |
-| `3_legal_bm25_kiwi` | 0.7800 | 0.9000 | 0.9400 | **0.9800** | 0.8487 | 0.8691 | 6.30 | 8.26 |
-| `4_legal_dense_e5` | 0.7600 | 0.8600 | 0.8800 | 0.9000 | 0.8129 | 0.8205 | 20.80 | 31.71 |
-| `5_legal_hybrid_rrf` | 0.8200 | 0.9200 | 0.9400 | 0.9600 | 0.8742 | 0.8842 | 32.92 | 38.67 |
-| `6_legal_hybrid_rerank` | **0.8600** | **0.9600** | **0.9600** | 0.9600 | **0.9067** | **0.9189** | 4761.78 | 3254.14 |
+| `1_naive_bm25_ws` (v1 baseline) | 0.4000 | 0.6000 | 0.6800 | 0.8200 | 0.5245 | 0.6074 | 1.70 | 2.59 |
+| `2_legal_bm25_ws` | 0.4400 | 0.5800 | 0.6600 | 0.7200 | 0.5307 | 0.5567 | 4.84 | 7.24 |
+| `3_legal_bm25_kiwi` | 0.7800 | 0.9000 | 0.9400 | **0.9800** | 0.8487 | 0.8691 | 5.77 | 8.01 |
+| `4_legal_dense_e5` | 0.7600 | 0.8600 | 0.8800 | 0.9000 | 0.8129 | 0.8205 | 21.73 | 28.22 |
+| `5_legal_hybrid_rrf` | 0.8200 | 0.9200 | 0.9400 | 0.9600 | 0.8742 | 0.8842 | 31.32 | 38.95 |
+| `6a_hybrid_rerank_k5` | **0.8800** | 0.9400 | 0.9400 | 0.9600 | **0.9125** | 0.9163 | 1264.74 | 1494.13 |
+| `6b_hybrid_rerank_k10` | **0.8800** | 0.9400 | 0.9400 | 0.9600 | **0.9125** | 0.9163 | 1084.28 | 1233.12 |
+| `6c_hybrid_rerank_k20` | 0.8600 | **0.9600** | **0.9600** | 0.9600 | 0.9067 | **0.9189** | 2133.31 | 2454.24 |
+
+*Note: Since evaluation requests `top_k=10` and `HybridRetriever` uses `candidate_pool = max(top_k, rerank_candidates)`, `6a_hybrid_rerank_k5` and `6b_hybrid_rerank_k10` both reranked top-10 RRF candidates (latency difference reflects normal CPU variance).*
+
+#### Query-Type Breakdown (`Recall@1` / `MRR@10`)
+
+| Query Type | N | `3_legal_bm25_kiwi` | `4_legal_dense_e5` | `5_legal_hybrid_rrf` | `6b_hybrid_rerank_k10` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `colloquial_paraphrase` | 14 | 0.57 / 0.714 | 0.57 / 0.657 | 0.64 / 0.747 | **0.79 / 0.830** |
+| `exact_term` | 16 | 0.88 / 0.917 | 0.94 / 0.958 | **0.94 / 0.969** | **0.94 / 0.969** |
+| `numerical_condition` | 16 | 0.88 / 0.912 | 0.88 / 0.906 | **0.94 / 0.938** | **0.94 / 0.938** |
+| `special_term` | 4 | 0.75 / 0.792 | 0.25 / 0.403 | 0.50 / 0.688 | **0.75 / 0.875** |
 
 **Key Engineering Takeaways:**
 1. **Article chunking without Korean morphology is insufficient**: Going from naive 1000-char chunks to isolated articles using whitespace tokenization barely changes `MRR@10` (`0.5245 -> 0.5307`) because Korean agglutinative particles (`보증금을`, `임차인이`) break exact lexical matching.
-2. **Kiwi morphological + citation tokenization drives the largest sparse leap**: Adding `KiwiLegalTokenizer` boosts `Recall@1` from `0.4400` to `0.7800` (+34.0%p) and `MRR@10` to `0.8487` at `6.30 ms` average latency.
-3. **Hybrid RRF beats both sparse and dense solo baselines**: Fusing Kiwi BM25 and `multilingual-e5-small` reaches `Recall@1 = 0.8200` and `MRR@10 = 0.8742` in `32.92 ms` (`P95 = 38.67 ms`).
-4. **Latency vs. Precision Tradeoff with Cross-Encoder Reranking**: Adding `mmarco-mMiniLMv2-L12-H384-v1` over top-20 RRF candidates yields the highest accuracy (`Recall@1 = 0.8600`, `Recall@3 = 0.9600`, `MRR@10 = 0.9067`, `NDCG@5 = 0.9189`), at a warm `~3.25s` P95 CPU cost (`4.76s` average including lazy cold-load on the first query). Both `hybrid` (interactive `<40 ms`) and `hybrid_rerank` (high-precision batch) remain selectable per request.
+2. **Kiwi morphological + citation tokenization drives the largest sparse leap**: Adding `KiwiLegalTokenizer` boosts `Recall@1` from `0.4400` to `0.7800` (+34.0%p) and `MRR@10` to `0.8487` at `5.77 ms` average warm latency.
+3. **Hybrid RRF dominates exact-term & numerical queries under 40ms**: Fusing Kiwi BM25 and `multilingual-e5-small` reaches `Recall@1 = 0.8200` / `MRR@10 = 0.8742` overall (`0.94` Recall@1 on both `exact_term` and `numerical_condition`) in `31.32 ms` (`P95 = 38.95 ms`).
+4. **Pareto-Optimal Reranking (`k=10` vs `k=20`) + Conversational Query Gains**: Reranking top-10 candidates with `mmarco-mMiniLMv2-L12-H384-v1` achieves `Recall@1 = 0.8800` and `MRR@10 = 0.9125` in `1084 ms` warm (`P95 = 1233 ms`) — roughly 2x faster and higher top-1 precision than `k=20` (`2133 ms`, `0.8600` R@1), driven heavily by `colloquial_paraphrase` jumping from `0.64 -> 0.79` Recall@1.
 
-### 3.2 Deterministic Rule Engine & Physical Redaction Verification
+### 3.2 Deterministic Rule Engine, Grounding Verifier & Physical Redaction Verification
 
 - **Rule Engine Regression Suite (`eval/run_rule_eval.py`, 20 edge cases)**:
   - **Case Exact Match**: `20 / 20` (**100.0%**)
   - **Per-Rule Verdict Accuracy**: `110 / 110` (**100.0%**)
-- **Automated Unit & API Tests (`uv run pytest -v`)**: **13 / 13 passing**, including real PyMuPDF physical redaction assertions verifying `extract_text()` contains **0 leaked PII strings** while keeping the leased property address readable.
+- **SLM Numeric/Citation Grounding Guardrail (`src/checkmate/llm/verifier.py`)**:
+  - During local testing with `OllamaAdvisor (exaone3.5:2.4b)`, the 2.4B model occasionally compressed dual risk metrics (`단독 55.0%, 선순위 합산 92.5%`) into a misleading sentence citing only `55.0%`. `verify_advice_grounding()` flags such metric omissions/distortions and ungrounded article citations automatically in `AnalysisResponse.grounding_warnings`.
+- **Automated Unit & API Tests (`uv run pytest -v`)**: **16 / 16 passing**, including real PyMuPDF physical redaction assertions verifying `extract_text()` contains **0 leaked PII strings** while keeping the leased property address readable.
 
 ---
 
@@ -89,13 +106,13 @@ checkmate-v2/
 ├── eval/
 │   ├── dataset.jsonl           # 50 grounded legal retrieval queries
 │   ├── rule_cases.jsonl        # 20 lease & labor regression cases
-│   ├── run_retrieval_eval.py   # 6-way controlled ablation benchmark
+│   ├── run_retrieval_eval.py   # Warm 8-way ablation + query-type breakdown benchmark
 │   ├── run_rule_eval.py        # Rule engine verdict accuracy benchmark
 │   └── results/                # Saved benchmark JSON & Markdown reports
 ├── src/checkmate/
 │   ├── api/main.py             # FastAPI endpoints (/search, /analyze/lease, /analyze/labor, /redact/pdf)
 │   ├── ingestion/              # PyMuPDF loader, LegalArticleChunker, NaiveChunker, index builder
-│   ├── llm/advisor.py          # Template / Ollama / OpenAI-compatible grounded advisors
+│   ├── llm/                    # Template/Ollama/OpenAI advisors + numeric/citation grounding verifier
 │   ├── pipeline/analyzer.py    # End-to-end Rules + Hybrid RAG + Advisor orchestrator
 │   ├── privacy/                # Zero-logging PII detector & PyMuPDF physical redactor
 │   ├── retrieval/              # Whitespace/Kiwi tokenizers, BM25, Dense E5, RRF Hybrid, Reranker
