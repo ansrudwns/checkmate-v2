@@ -6,7 +6,7 @@ import time
 import uuid
 from typing import Literal
 
-from checkmate.llm.advisor import LLMProvider, TemplateGroundedAdvisor
+from checkmate.llm.advisor import LLMProvider, OllamaAdvisor, TemplateGroundedAdvisor
 from checkmate.retrieval.hybrid import HybridRetriever, SearchMode
 from checkmate.rules.labor_rules import LaborRuleEngine
 from checkmate.rules.lease_rules import LeaseRuleEngine
@@ -170,6 +170,15 @@ class CheckMateAnalyzer:
         active = [r.severity for r in rules if r.status in (RuleStatus.FAIL, RuleStatus.WARN)]
         highest = max(active, key=lambda sev: SEVERITY_ORDER[sev]) if active else Severity.INFO
 
+        if isinstance(self.advisor, OllamaAdvisor):
+            advisor_mode = (
+                "template (ollama fallback)"
+                if self.advisor.last_used_fallback
+                else f"ollama:{self.advisor.model}"
+            )
+        else:
+            advisor_mode = getattr(self.advisor, "mode_name", "template")
+
         return AnalysisResponse(
             analysis_id=f"cm2-{uuid.uuid4().hex[:10]}",
             domain=domain,
@@ -188,5 +197,5 @@ class CheckMateAnalyzer:
                 "advisor_ms": advisor_ms,
                 "total_ms": round((time.perf_counter() - t0) * 1000, 2),
             },
-            advisor_mode=self.advisor.mode_name,
+            advisor_mode=advisor_mode,
         )

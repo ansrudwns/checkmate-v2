@@ -94,6 +94,24 @@ class TemplateGroundedAdvisor:
         return "\n".join(lines)
 
 
+def check_ollama_status(
+    base_url: str = "http://localhost:11434",
+    timeout: float = 2.0,
+) -> tuple[bool, list[str]]:
+    """Return (is_reachable, installed_model_names) from a local Ollama server."""
+    try:
+        resp = httpx.get(f"{base_url.rstrip('/')}/api/tags", timeout=timeout)
+        resp.raise_for_status()
+        models = [
+            m.get("name", "")
+            for m in resp.json().get("models", [])
+            if m.get("name")
+        ]
+        return True, models
+    except Exception:
+        return False, []
+
+
 class OllamaAdvisor:
     """Local open-source LLM adapter via Ollama REST API with automatic fallback."""
 
@@ -102,12 +120,14 @@ class OllamaAdvisor:
     def __init__(
         self,
         base_url: str = "http://localhost:11434",
-        model: str = "qwen2.5:7b-instruct",
-        timeout: float = 30.0,
+        model: str = "exaone3.5:2.4b",
+        timeout: float = 90.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.last_used_fallback: bool = False
+        self.last_error: str | None = None
         self._fallback = TemplateGroundedAdvisor()
 
     def generate_advice(
@@ -130,14 +150,22 @@ class OllamaAdvisor:
                         {"role": "user", "content": prompt},
                     ],
                     "stream": False,
-                    "options": {"temperature": 0.1},
+                    "options": {"temperature": 0.1, "num_predict": 512},
                 },
                 timeout=self.timeout,
             )
             resp.raise_for_status()
             content = resp.json().get("message", {}).get("content", "").strip()
-            return content or self._fallback.generate_advice(domain, rules, citations)
-        except Exception:
+            if content:
+                self.last_used_fallback = False
+                self.last_error = None
+                return content
+            self.last_used_fallback = True
+            self.last_error = "Empty response from Ollama"
+            return self._fallback.generate_advice(domain, rules, citations)
+        except Exception as exc:
+            self.last_used_fallback = True
+            self.last_error = str(exc)
             return self._fallback.generate_advice(domain, rules, citations)
 
 

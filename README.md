@@ -77,7 +77,7 @@ Reproduce via: `uv run python eval/run_retrieval_eval.py` (outputs saved in `eva
 
 - **Corpus Scope**: Retrieval indexes the 14 statutory PDFs (`건축법`, `공인중개사법`, `민법`, `부동산등기법`, `주택임대차보호법`, `고용보험법`, `근로기준법`, `근로자퇴직급여 보장법`, `기간제법`, `남녀고용평등법`, `산재법`, `외국인고용법`, `채용절차법`, `최저임금법`). Counseling casebooks and standard forms in `2nd-project` are not indexed in v2 to keep statute-article ground truth clean.
 - **Structured Input vs. OCR**: v2 focuses on the retrieval, deterministic verification, privacy redaction, and API/UI pipeline assuming structured contract/registry fields or searchable PDFs (OCR is out of scope for scanned-image PDFs in this release).
-- **Default Advisor Mode**: `TemplateGroundedAdvisor` runs 100% offline with zero LLM hallucination risk by formatting deterministic rule verdicts + retrieved statute excerpts; `OllamaAdvisor` and `OpenAICompatibleAdvisor` are implemented as optional drop-in adapters.
+- **Default Advisor Mode**: `TemplateGroundedAdvisor` runs 100% offline with zero LLM hallucination risk by formatting deterministic rule verdicts + retrieved statute excerpts; `OllamaAdvisor` (verified locally with `exaone3.5:2.4b`, plus side-by-side comparison toggle in Streamlit Tab 2) and `OpenAICompatibleAdvisor` are implemented as optional drop-in adapters.
 
 ---
 

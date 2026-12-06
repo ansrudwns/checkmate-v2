@@ -5,6 +5,7 @@ from checkmate.llm.advisor import (
     OllamaAdvisor,
     OpenAICompatibleAdvisor,
     TemplateGroundedAdvisor,
+    check_ollama_status,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "OllamaAdvisor",
     "OpenAICompatibleAdvisor",
     "TemplateGroundedAdvisor",
+    "check_ollama_status",
 ]
