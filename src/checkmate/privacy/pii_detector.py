@@ -15,6 +15,9 @@ _RRN_RE = re.compile(r"\b\d{6}\s*[-‐‑–—]\s*[1-4]\d{6}\b|\b\d{6}\s*[-‐�
 _PHONE_RE = re.compile(r"\b(?:01[016789]|02|0[3-6][1-5]|070)\s*[-.]\s*\d{3,4}\s*[-.]\s*\d{4}\b")
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _ACCOUNT_RE = re.compile(r"\b\d{3,4}-\d{2,6}-\d{4,7}(?:-\d{1,3})?\b")
+_LABELED_PARTY_ADDR_RE = re.compile(
+    r"(?:임대인|임차인|사업주|근로자)\s*(?:주소|자택|거주지)\s*[:：]\s*([^\n/]+)"
+)
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,16 @@ def detect_pii(
             continue
         for m in re.finditer(re.escape(clean), text):
             _add("NAME", m.group(0), m.start(), m.end())
+
+    for m in _LABELED_PARTY_ADDR_RE.finditer(text):
+        candidate = re.split(r"\s{2,}", m.group(1).strip())[0].strip()
+        if len(candidate) < 4:
+            continue
+        if norm_target and (
+            normalize_address(candidate) == norm_target or norm_target in normalize_address(candidate)
+        ):
+            continue
+        _add("PERSONAL_ADDRESS", candidate, m.start(1), m.start(1) + len(candidate))
 
     for addr in known_addresses:
         clean_addr = addr.strip()

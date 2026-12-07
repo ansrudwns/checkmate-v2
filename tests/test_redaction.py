@@ -83,3 +83,37 @@ def test_pii_detector_zero_logging_and_target_exclusion() -> None:
     assert target not in matched_texts
     assert "서울특별시 종로구 사직로 1" in matched_texts
     assert "010-1111-2222" in matched_texts
+
+
+def test_auto_labeled_party_address_redaction_preserves_target_address() -> None:
+    malgun = Path("C:/Windows/Fonts/malgun.ttf")
+    target = "서울특별시 마포구 연남동 224-18 302호" if malgun.exists() else "Seoul Mapo-gu 224-18"
+    lessor_addr = "서울특별시 송파구 올림픽로 300 205동 1402호" if malgun.exists() else "Seoul Songpa-gu 300"
+
+    doc = fitz.open()
+    page = doc.new_page()
+    if malgun.exists():
+        page.insert_font(fontname="malgun", fontfile=str(malgun))
+        fontname = "malgun"
+    else:
+        fontname = "helv"
+
+    page.insert_text((72, 72), f"소재지: {target}", fontsize=11, fontname=fontname)
+    page.insert_text((72, 96), f"임대인 주소: {lessor_addr}", fontsize=11, fontname=fontname)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    # No explicit known_addresses passed -> labeled party address must still be detected & removed
+    res = redact_pdf(
+        pdf_bytes,
+        known_addresses=(),
+        target_address=target,
+        verify_sensitive=[lessor_addr],
+    )
+    assert res.categories.get("PERSONAL_ADDRESS", 0) >= 1
+    assert res.leaked_items_count == 0
+    reopened = fitz.open(stream=res.pdf_bytes, filetype="pdf")
+    after = "\n".join(p.get_text("text") for p in reopened)
+    reopened.close()
+    assert target in after
+    assert lessor_addr not in after

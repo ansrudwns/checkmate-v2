@@ -286,6 +286,11 @@ def main() -> None:
         st.subheader("PyMuPDF Physical PDF Redaction & Zero-Leak Verification")
         uploaded = st.file_uploader("PDF 업로드 (비워두면 내장 샘플 PDF 사용)", type=["pdf"])
         names_input = st.text_input("추가 마스킹 대상 성명 (쉼표 구분)", value="홍길동, 김철수")
+        addrs_input = st.text_area(
+            "추가 마스킹 대상 개인 주소 (줄바꿈 구분, 비워도 '임대인/임차인 주소'는 자동 탐지)",
+            value="",
+            height=68,
+        )
         target_addr = st.text_input(
             "분석용 보존 주소 (Target Address)",
             value="서울특별시 강남구 역삼동 123-45 101동 502호",
@@ -302,7 +307,13 @@ def main() -> None:
             before_doc.close()
 
             names = [n.strip() for n in names_input.split(",") if n.strip()]
-            res_red = redact_pdf(pdf_bytes, known_names=names, target_address=target_addr)
+            extra_addrs = [a.strip() for a in addrs_input.splitlines() if a.strip()]
+            res_red = redact_pdf(
+                pdf_bytes,
+                known_names=names,
+                known_addresses=extra_addrs,
+                target_address=target_addr,
+            )
 
             after_doc = pymupdf.open(stream=res_red.pdf_bytes, filetype="pdf")
             after_txt = "\n".join(p.get_text("text") for p in after_doc)
