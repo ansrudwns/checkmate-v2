@@ -33,10 +33,11 @@ class Settings(BaseSettings):
 
     embedding_model: str = "intfloat/multilingual-e5-small"
     reranker_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+    reranker_backend: Literal["torch", "onnx_fp32", "onnx_int8", "auto"] = "auto"
     rrf_k: int = 60
     bm25_weight: float = 0.5
     dense_weight: float = 0.5
-    rerank_candidates: int = 20
+    rerank_candidates: int = 10
 
     llm_provider: Literal["template", "ollama", "openai"] = "template"
     ollama_base_url: str = "http://localhost:11434"
