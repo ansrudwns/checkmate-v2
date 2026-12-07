@@ -15,6 +15,7 @@ from checkmate.ingestion.pdf_loader import load_statute_directory
 from checkmate.retrieval.bm25 import BM25Retriever
 from checkmate.retrieval.dense import DenseRetriever
 from checkmate.retrieval.hybrid import HybridRetriever
+from checkmate.retrieval.onnx_reranker import OnnxCrossEncoderReranker
 from checkmate.retrieval.reranker import CrossEncoderReranker
 from checkmate.retrieval.tokenizer import KiwiLegalTokenizer
 from checkmate.schemas.retrieval import LegalChunk
@@ -73,9 +74,24 @@ def build_all_indexes(settings: Settings | None = None) -> dict[str, int]:
     return meta
 
 
+def _build_reranker(cfg: Settings, backend: str | None = None):
+    choice = backend or cfg.reranker_backend
+    onnx_dir = cfg.index_dir / "onnx"
+    fp32_path = onnx_dir / "reranker_fp32.onnx"
+    int8_path = onnx_dir / "reranker_int8.onnx"
+    tok_src = onnx_dir if (onnx_dir / "tokenizer_config.json").exists() else cfg.reranker_model
+
+    if choice in ("onnx_int8", "auto") and int8_path.exists():
+        return OnnxCrossEncoderReranker(onnx_path=int8_path, tokenizer_name_or_path=tok_src)
+    if choice == "onnx_fp32" and fp32_path.exists():
+        return OnnxCrossEncoderReranker(onnx_path=fp32_path, tokenizer_name_or_path=tok_src)
+    return CrossEncoderReranker(model_name=cfg.reranker_model)
+
+
 def load_hybrid_retriever(
     settings: Settings | None = None,
     enable_reranker: bool = True,
+    reranker_backend: str | None = None,
 ) -> HybridRetriever:
     """Load prebuilt legal chunks + embeddings (building if absent) and return HybridRetriever."""
     cfg = settings or get_settings()
@@ -89,7 +105,7 @@ def load_hybrid_retriever(
 
     bm25 = BM25Retriever(chunks, tokenizer=KiwiLegalTokenizer())
     dense = DenseRetriever(chunks, embeddings=embeddings, model_name=cfg.embedding_model)
-    reranker = CrossEncoderReranker(model_name=cfg.reranker_model) if enable_reranker else None
+    reranker = _build_reranker(cfg, backend=reranker_backend) if enable_reranker else None
     return HybridRetriever(
         chunks=chunks,
         bm25=bm25,

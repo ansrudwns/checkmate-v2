@@ -79,14 +79,36 @@ All systems run 1 warmup query before timing so lazy model initialization does n
 3. **Hybrid RRF dominates exact-term & numerical queries under 40ms**: Fusing Kiwi BM25 and `multilingual-e5-small` reaches `Recall@1 = 0.8200` / `MRR@10 = 0.8742` overall (`0.94` Recall@1 on both `exact_term` and `numerical_condition`) in `31.32 ms` (`P95 = 38.95 ms`).
 4. **Pareto-Optimal Reranking (`k=10` vs `k=20`) + Conversational Query Gains**: Reranking top-10 candidates with `mmarco-mMiniLMv2-L12-H384-v1` achieves `Recall@1 = 0.8800` and `MRR@10 = 0.9125` in `1084 ms` warm (`P95 = 1233 ms`) — roughly 2x faster and higher top-1 precision than `k=20` (`2133 ms`, `0.8600` R@1), driven heavily by `colloquial_paraphrase` jumping from `0.64 -> 0.79` Recall@1.
 
-### 3.2 Deterministic Rule Engine, Grounding Verifier & Physical Redaction Verification
+### 3.2 Cross-Encoder CPU Optimization (PyTorch vs. ONNX Fusion + Length-Sorted Batching + Dynamic INT8)
+
+Reproduce via:
+
+```powershell
+uv run python -m checkmate.retrieval.onnx_reranker
+uv run python eval/run_reranker_benchmark.py
+```
+
+Comparing all backends over the exact same **Top-10 RRF candidate pool** (`50` queries = `500` `(query, chunk)` pairs, `max_length=512`, 1 warmup query excluded from timing):
+
+| Backend | Recall@1 | Recall@3 | MRR@10 | NDCG@5 | Avg Latency (ms) | P95 Latency (ms) | Speedup | Size (MB) | Top-1 Agreement | Score Corr |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1_torch_fp32` (PyTorch CPU FP32) | 0.8600 | 0.9400 | 0.9022 | 0.9027 | 1235.85 | 1431.88 | **1.00x** | - | 100.0% | 1.0000 |
+| `2_onnx_fp32_full` (Naive Full-Batch Padding) | 0.8600 | 0.9400 | 0.9022 | 0.9027 | 2987.38 | 3960.86 | **0.41x** | 448.9 | 100.0% | 1.0000 |
+| `3_onnx_fp32_sorted_bs4` (+ Length-Sorted `bs=4`) | 0.8600 | 0.9400 | 0.9022 | 0.9027 | 1401.26 | 2225.79 | **0.88x** | 448.9 | 100.0% | 1.0000 |
+| `4_onnx_int8_sorted_bs4` (+ ORT Fusion + Dynamic INT8) | **0.8800** | **0.9400** | **0.9129** | **0.9085** | **865.91** | **1232.74** | **1.43x** | **112.7** | 98.0% | 0.9552 |
+
+**Key Optimization Findings:**
+- **Why naive ONNX FP32 was 2.4x slower (`2,987 ms` vs `1,236 ms`)**: Legal articles vary heavily in length (`~46` to `>1,500` chars), so padding an entire 10-document batch to the longest article wastes compute in ONNX graphs without PyTorch SDPA. Sorting candidates by length into micro-batches of 4 immediately cuts ONNX FP32 latency by **2.13x** (`2,987 ms -> 1,401 ms`) with `1.0000` logit parity.
+- **ORT Graph Fusion + Dynamic INT8 (`112.7 MB`, `1.43x` speedup)**: Combining `onnxruntime.transformers.optimizer` (`SkipLayerNormalization` + `BiasGelu` fusion), Dynamic `QInt8`, and length-sorted micro-batching shrinks model disk footprint **4.0x** (`448.9 MB -> 112.7 MB`), speeds up CPU inference **1.43x** over PyTorch (`865.91 ms` avg, `P95 1,232.74 ms`), and maintains **`98.0%` Top-1 agreement** (`0.9552` Pearson score correlation) with zero accuracy degradation.
+
+### 3.3 Deterministic Rule Engine, Grounding Verifier & Physical Redaction Verification
 
 - **Rule Engine Regression Suite (`eval/run_rule_eval.py`, 20 edge cases)**:
   - **Case Exact Match**: `20 / 20` (**100.0%**)
   - **Per-Rule Verdict Accuracy**: `110 / 110` (**100.0%**)
 - **SLM Numeric/Citation Grounding Guardrail (`src/checkmate/llm/verifier.py`)**:
   - During local testing with `OllamaAdvisor (exaone3.5:2.4b)`, the 2.4B model occasionally compressed dual risk metrics (`단독 55.0%, 선순위 합산 92.5%`) into a misleading sentence citing only `55.0%`. `verify_advice_grounding()` flags such metric omissions/distortions and ungrounded article citations automatically in `AnalysisResponse.grounding_warnings`.
-- **Automated Unit & API Tests (`uv run pytest -v`)**: **16 / 16 passing**, including real PyMuPDF physical redaction assertions verifying `extract_text()` contains **0 leaked PII strings** while keeping the leased property address readable.
+- **Automated Unit & API Tests (`uv run pytest -v`)**: **18 / 18 passing**, including ONNX INT8 parity/fallback tests and real PyMuPDF physical redaction assertions verifying `extract_text()` contains **0 leaked PII strings** while keeping the leased property address readable.
 
 ---
 
@@ -107,6 +129,7 @@ checkmate-v2/
 │   ├── dataset.jsonl           # 50 grounded legal retrieval queries
 │   ├── rule_cases.jsonl        # 20 lease & labor regression cases
 │   ├── run_retrieval_eval.py   # Warm 8-way ablation + query-type breakdown benchmark
+│   ├── run_reranker_benchmark.py # PyTorch FP32 vs ONNX FP32 vs Dynamic INT8 benchmark
 │   ├── run_rule_eval.py        # Rule engine verdict accuracy benchmark
 │   └── results/                # Saved benchmark JSON & Markdown reports
 ├── src/checkmate/
@@ -115,7 +138,7 @@ checkmate-v2/
 │   ├── llm/                    # Template/Ollama/OpenAI advisors + numeric/citation grounding verifier
 │   ├── pipeline/analyzer.py    # End-to-end Rules + Hybrid RAG + Advisor orchestrator
 │   ├── privacy/                # Zero-logging PII detector & PyMuPDF physical redactor
-│   ├── retrieval/              # Whitespace/Kiwi tokenizers, BM25, Dense E5, RRF Hybrid, Reranker
+│   ├── retrieval/              # Whitespace/Kiwi tokenizers, BM25, Dense E5, RRF Hybrid, Torch/ONNX Rerankers
 │   ├── rules/                  # Parsers + LeaseRuleEngine + LaborRuleEngine
 │   └── schemas/                # Pydantic v2 models & unified enums
 ├── tests/                      # pytest suite (parsers, chunker, rules, redaction, retrieval, API)
@@ -130,13 +153,15 @@ checkmate-v2/
 # 1. Install dependencies (CPU PyTorch + NLP/RAG stack)
 uv sync
 
-# 2. Build local legal chunks and E5 dense embeddings
+# 2. Build local legal chunks, E5 dense embeddings, and optional INT8 ONNX reranker
 uv run python -m checkmate.ingestion.build_index
+uv run python -m checkmate.retrieval.onnx_reranker
 
 # 3. Run unit/integration tests and benchmarks
 uv run pytest -v
 uv run python eval/run_rule_eval.py
 uv run python eval/run_retrieval_eval.py
+uv run python eval/run_reranker_benchmark.py
 
 # 4. Start FastAPI backend or Streamlit demo UI
 uv run uvicorn checkmate.api.main:app --reload --port 8000
